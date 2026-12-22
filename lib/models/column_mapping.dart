@@ -65,7 +65,12 @@ class ColumnMapping {
            h.contains('disc') ||
            h.contains('deal') ||
            h.contains('offer') ||
-           h.contains('final'))) {
+           h.contains('final') ||
+           h.contains('clearance') ||
+           h.contains('sar') ||
+           h.contains('السعر') ||
+           h.contains('new price') ||
+           h.contains('clr'))) {
         discPriceIdx = i;
       } else if (origPriceIdx == -1 &&
           (h.contains('price') ||

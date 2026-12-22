@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'package:qr_code_scanner_plus/qr_code_scanner_plus.dart';
 import '../providers/sku_provider.dart';
 import '../services/audio_feedback_service.dart';
+import '../widgets/activity_mode_selector.dart';
 import 'scan_result_dialog.dart';
 
 class ScannerScreen extends StatefulWidget {
@@ -168,6 +169,8 @@ class _ScannerScreenState extends State<ScannerScreen> with WidgetsBindingObserv
   }
 
   Widget _buildBody() {
+    final skuProvider = Provider.of<SkuProvider>(context);
+
     if (_isCheckingPermission) {
       return const Center(
         child: CircularProgressIndicator(color: Colors.teal),
@@ -194,64 +197,77 @@ class _ScannerScreenState extends State<ScannerScreen> with WidgetsBindingObserv
           onPermissionSet: (ctrl, p) => _onPermissionSet(context, ctrl, p),
         ),
 
-        // Top Control Bar (SafeArea protected)
+        // Top Control Bar & Mode Switcher (SafeArea protected)
         SafeArea(
           top: true,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 12.0),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                CircleAvatar(
-                  backgroundColor: Colors.black54,
-                  child: IconButton(
-                    icon: const Icon(Icons.arrow_back, color: Colors.white),
-                    onPressed: () => Navigator.pop(context),
-                  ),
-                ),
-                Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     CircleAvatar(
                       backgroundColor: Colors.black54,
                       child: IconButton(
-                        icon: Icon(
-                          _torchOn ? Icons.flash_on : Icons.flash_off,
-                          color: _torchOn ? Colors.amber : Colors.white,
+                        icon: const Icon(Icons.arrow_back, color: Colors.white),
+                        onPressed: () => Navigator.pop(context),
+                      ),
+                    ),
+                    Row(
+                      children: [
+                        CircleAvatar(
+                          backgroundColor: Colors.black54,
+                          child: IconButton(
+                            icon: Icon(
+                              _torchOn ? Icons.flash_on : Icons.flash_off,
+                              color: _torchOn ? Colors.amber : Colors.white,
+                            ),
+                            onPressed: () async {
+                              await controller?.toggleFlash();
+                              final status = await controller?.getFlashStatus();
+                              if (mounted) {
+                                setState(() {
+                                  _torchOn = status ?? !_torchOn;
+                                });
+                              }
+                            },
+                          ),
                         ),
-                        onPressed: () async {
-                          await controller?.toggleFlash();
-                          final status = await controller?.getFlashStatus();
-                          if (mounted) {
-                            setState(() {
-                              _torchOn = status ?? !_torchOn;
-                            });
-                          }
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    CircleAvatar(
-                      backgroundColor: Colors.black54,
-                      child: IconButton(
-                        icon: const Icon(Icons.cameraswitch, color: Colors.white),
-                        onPressed: () async {
-                          await controller?.flipCamera();
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    CircleAvatar(
-                      backgroundColor: Colors.black54,
-                      child: IconButton(
-                        icon: const Icon(Icons.edit_note, color: Colors.white),
-                        tooltip: 'Manual Entry',
-                        onPressed: _showManualBarcodeDialog,
-                      ),
+                        const SizedBox(width: 8),
+                        CircleAvatar(
+                          backgroundColor: Colors.black54,
+                          child: IconButton(
+                            icon: const Icon(Icons.cameraswitch, color: Colors.white),
+                            onPressed: () async {
+                              await controller?.flipCamera();
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        CircleAvatar(
+                          backgroundColor: Colors.black54,
+                          child: IconButton(
+                            icon: const Icon(Icons.edit_note, color: Colors.white),
+                            tooltip: 'Manual Entry',
+                            onPressed: _showManualBarcodeDialog,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                child: ActivityModeSelector(
+                  isDarkBackground: true,
+                  currentMode: skuProvider.activityMode,
+                  onModeChanged: (mode) => skuProvider.setActivityMode(mode),
+                ),
+              ),
+            ],
           ),
         ),
 
@@ -271,14 +287,16 @@ class _ScannerScreenState extends State<ScannerScreen> with WidgetsBindingObserv
                   borderRadius: BorderRadius.circular(30),
                   border: Border.all(color: Colors.white24),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.center_focus_weak, color: Colors.green, size: 20),
-                    SizedBox(width: 8),
+                    const Icon(Icons.center_focus_weak, color: Colors.green, size: 20),
+                    const SizedBox(width: 8),
                     Text(
-                      'Point camera at item barcode',
-                      style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w500),
+                      skuProvider.isClearanceMode
+                          ? 'Clearance Mode: Sort into 5, 10, 15, 20, 25 SAR'
+                          : 'Point camera at item barcode',
+                      style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w500),
                     ),
                   ],
                 ),

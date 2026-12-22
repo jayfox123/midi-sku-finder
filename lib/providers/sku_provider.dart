@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../models/activity_mode.dart';
 import '../models/column_mapping.dart';
 import '../models/sku_item.dart';
 import '../services/database_service.dart';
@@ -12,7 +13,7 @@ class SkuProvider extends ChangeNotifier {
   int _totalCount = 0;
   int _markedCount = 0;
   DateTime? _lastLoadedAt;
-  bool _isDiscountMode = true;
+  ActivityMode _activityMode = ActivityMode.discount;
   String _detectedBarcodeHeader = 'Barcode/SKU';
 
   bool _isImporting = false;
@@ -25,9 +26,12 @@ class SkuProvider extends ChangeNotifier {
   int get markedCount => _markedCount;
   DateTime? get lastLoadedAt => _lastLoadedAt;
   bool get hasDataset => _totalCount > 0;
-  bool get isDiscountMode => _isDiscountMode;
+  ActivityMode get activityMode => _activityMode;
+  bool get isDiscountMode => _activityMode == ActivityMode.discount;
+  bool get isClearanceMode => _activityMode == ActivityMode.clearance;
+  bool get isGeneralMode => _activityMode == ActivityMode.general;
   String get detectedBarcodeHeader => _detectedBarcodeHeader;
-  String get activeModeLabel => _isDiscountMode ? 'Discount Promo Mode' : 'General Inventory Audit';
+  String get activeModeLabel => _activityMode.label;
 
   bool get isImporting => _isImporting;
   double get importProgress => _importProgress;
@@ -37,12 +41,24 @@ class SkuProvider extends ChangeNotifier {
     loadSavedState();
   }
 
-  /// Restores metadata on app start.
+  /// Restores metadata and persisted activity mode on app start.
   Future<void> loadSavedState() async {
     final prefs = await SharedPreferences.getInstance();
     _fileName = prefs.getString('sku_active_filename') ?? '';
-    _isDiscountMode = prefs.getBool('sku_is_discount_mode') ?? true;
     _detectedBarcodeHeader = prefs.getString('sku_detected_barcode_header') ?? 'Barcode/SKU';
+
+    final savedModeStr = prefs.getString('sku_activity_mode');
+    if (savedModeStr != null) {
+      _activityMode = ActivityModeExtension.fromCode(savedModeStr);
+    } else {
+      final legacyDiscount = prefs.getBool('sku_is_discount_mode');
+      if (legacyDiscount != null) {
+        _activityMode = legacyDiscount ? ActivityMode.discount : ActivityMode.general;
+      } else {
+        _activityMode = ActivityMode.clearance; // Default to clearance campaign
+      }
+    }
+
     final loadedStr = prefs.getString('sku_last_loaded_at');
     if (loadedStr != null) {
       _lastLoadedAt = DateTime.tryParse(loadedStr);
@@ -58,12 +74,18 @@ class SkuProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Toggle mode between Discount Promo and General Inventory.
-  Future<void> toggleMode(bool discountMode) async {
-    _isDiscountMode = discountMode;
+  /// Switch activity mode (Discount Mode, Clearance Mode, General Inventory).
+  Future<void> setActivityMode(ActivityMode mode) async {
+    _activityMode = mode;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('sku_is_discount_mode', discountMode);
+    await prefs.setString('sku_activity_mode', mode.code);
+    await prefs.setBool('sku_is_discount_mode', mode == ActivityMode.discount);
     notifyListeners();
+  }
+
+  /// Legacy toggle mode helper.
+  Future<void> toggleMode(bool discountMode) async {
+    await setActivityMode(discountMode ? ActivityMode.discount : ActivityMode.general);
   }
 
   /// Import dataset from file.
@@ -72,6 +94,7 @@ class SkuProvider extends ChangeNotifier {
     required ColumnMapping mapping,
     required String fileName,
     String barcodeHeader = 'Barcode/SKU',
+    ActivityMode? targetMode,
   }) async {
     _isImporting = true;
     _importProgress = 0.0;
@@ -114,13 +137,19 @@ class SkuProvider extends ChangeNotifier {
       final now = DateTime.now();
       _fileName = fileName;
       _lastLoadedAt = now;
-      _isDiscountMode = mapping.isDiscountMode;
       _detectedBarcodeHeader = barcodeHeader;
+
+      if (targetMode != null) {
+        _activityMode = targetMode;
+      } else if (!mapping.isDiscountMode) {
+        _activityMode = ActivityMode.general;
+      }
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('sku_active_filename', fileName);
       await prefs.setString('sku_last_loaded_at', now.toIso8601String());
-      await prefs.setBool('sku_is_discount_mode', _isDiscountMode);
+      await prefs.setString('sku_activity_mode', _activityMode.code);
+      await prefs.setBool('sku_is_discount_mode', _activityMode == ActivityMode.discount);
       await prefs.setString('sku_detected_barcode_header', barcodeHeader);
 
       await refreshStats();

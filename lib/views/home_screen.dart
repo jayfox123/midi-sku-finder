@@ -2,8 +2,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ota_update/ota_update.dart';
 import 'package:provider/provider.dart';
+import '../models/activity_mode.dart';
 import '../providers/sku_provider.dart';
 import '../services/update_service.dart';
+import '../widgets/activity_mode_selector.dart';
 import 'file_upload_screen.dart';
 import 'item_list_screen.dart';
 import 'scanner_screen.dart';
@@ -16,7 +18,7 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  String _currentVersion = '1.0.0';
+  String _currentVersion = '1.2.1';
   bool _isCheckingUpdate = false;
 
   @override
@@ -116,7 +118,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   const Text('Designed to process up to 100,000+ SKUs with instant zero-latency lookups.'),
                   const SizedBox(height: 12),
                   Text(
-                    'Version $_currentVersion • Developed by: Jay Orog',
+                    'v$_currentVersion • Developed by: Jay Orog',
                     style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.teal.shade800),
                   ),
                 ],
@@ -132,6 +134,14 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              // Activity Mode Switcher
+              ActivityModeSelector(
+                currentMode: skuProvider.activityMode,
+                onModeChanged: (mode) => skuProvider.setActivityMode(mode),
+              ),
+
+              const SizedBox(height: 14),
+
               // Status Card
               _buildStatusCard(context, skuProvider),
 
@@ -258,7 +268,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Version $_currentVersion • Developed by: Jay Orog',
+                    'v$_currentVersion • Developed by: Jay Orog',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w500,
@@ -278,6 +288,23 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _buildStatusCard(BuildContext context, SkuProvider provider) {
     final hasData = provider.hasDataset;
 
+    List<Color> gradientColors;
+    if (!hasData) {
+      gradientColors = [Colors.grey.shade800, Colors.grey.shade900];
+    } else {
+      switch (provider.activityMode) {
+        case ActivityMode.clearance:
+          gradientColors = const [Color(0xFFC62828), Color(0xFF6A1B9A)]; // Vibrant Crimson to Deep Purple gradient
+          break;
+        case ActivityMode.discount:
+          gradientColors = [Colors.teal.shade800, Colors.teal.shade900];
+          break;
+        case ActivityMode.general:
+          gradientColors = [Colors.blue.shade900, Colors.indigo.shade900];
+          break;
+      }
+    }
+
     return Card(
       elevation: 3,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -285,9 +312,7 @@ class _HomeScreenState extends State<HomeScreen> {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(16),
           gradient: LinearGradient(
-            colors: hasData
-                ? [Colors.teal.shade800, Colors.teal.shade900]
-                : [Colors.grey.shade800, Colors.grey.shade900],
+            colors: gradientColors,
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
           ),
@@ -321,11 +346,15 @@ class _HomeScreenState extends State<HomeScreen> {
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         decoration: BoxDecoration(
-                          color: provider.isDiscountMode ? Colors.teal.shade300 : Colors.blue.shade300,
+                          color: provider.isClearanceMode
+                              ? Colors.amber.shade400
+                              : (provider.isDiscountMode ? Colors.teal.shade300 : Colors.blue.shade300),
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
-                          provider.isDiscountMode ? 'DISCOUNT' : 'GENERAL AUDIT',
+                          provider.isClearanceMode
+                              ? 'CLEARANCE (SAR)'
+                              : (provider.isDiscountMode ? 'DISCOUNT' : 'INVENTORY'),
                           style: const TextStyle(
                             color: Colors.black87,
                             fontSize: 10,
@@ -359,7 +388,7 @@ class _HomeScreenState extends State<HomeScreen> {
               Padding(
                 padding: const EdgeInsets.only(top: 4.0),
                 child: Text(
-                  'Barcode Header: ${provider.detectedBarcodeHeader} • Mode: ${provider.activeModeLabel}',
+                  'Barcode: ${provider.detectedBarcodeHeader} • ${provider.activeModeLabel}',
                   style: const TextStyle(color: Colors.white70, fontSize: 12),
                 ),
               ),
@@ -374,7 +403,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 const SizedBox(width: 24),
                 _buildStatItem(
                   icon: Icons.check_circle_outline,
-                  label: 'Marked Found',
+                  label: provider.isClearanceMode ? 'Items Isolated' : 'Marked Found',
                   value: '${provider.markedCount}',
                   highlightColor: Colors.lightGreenAccent,
                 ),
@@ -460,7 +489,7 @@ class _HomeScreenState extends State<HomeScreen> {
             _InstructionStep(
               number: '3',
               title: 'Start Scanning',
-              description: 'Scan items on the shelf. Green banner means MATCH, red means NOT ON LIST.',
+              description: 'Scan items on the shelf. Green banner means ITEM FOUND, red or amber means ITEM NOT FOUND.',
             ),
             SizedBox(height: 8),
             _InstructionStep(

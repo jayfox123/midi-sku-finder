@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../models/activity_mode.dart';
 import '../models/column_mapping.dart';
 import '../providers/sku_provider.dart';
 import '../services/file_parser_service.dart';
+import '../widgets/activity_mode_selector.dart';
 
 class FileUploadScreen extends StatefulWidget {
   const FileUploadScreen({super.key});
@@ -15,9 +17,17 @@ class _FileUploadScreenState extends State<FileUploadScreen> {
   String? _selectedFilePath;
   FileParseResult? _parseResult;
   ColumnMapping _mapping = ColumnMapping();
+  ActivityMode _selectedTargetMode = ActivityMode.clearance;
 
   bool _isInspecting = false;
   String? _errorMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    final provider = Provider.of<SkuProvider>(context, listen: false);
+    _selectedTargetMode = provider.activityMode;
+  }
 
   Future<void> _pickFile() async {
     setState(() {
@@ -28,10 +38,24 @@ class _FileUploadScreenState extends State<FileUploadScreen> {
     try {
       final result = await FileParserService.pickAndInspectFile();
       if (result != null) {
+        final autoMapping = ColumnMapping.autoDetect(result.headers, sampleRows: result.sampleRows);
+        
+        // Auto-detect best activity mode from headers
+        ActivityMode bestMode = _selectedTargetMode;
+        final headerText = result.headers.map((h) => h.toLowerCase()).join(' ');
+        if (headerText.contains('clearance') || headerText.contains('sar') || headerText.contains('السعر')) {
+          bestMode = ActivityMode.clearance;
+        } else if (autoMapping.isDiscountMode) {
+          bestMode = ActivityMode.discount;
+        } else {
+          bestMode = ActivityMode.general;
+        }
+
         setState(() {
           _selectedFilePath = result.filePath;
           _parseResult = result;
-          _mapping = ColumnMapping.autoDetect(result.headers, sampleRows: result.sampleRows);
+          _mapping = autoMapping;
+          _selectedTargetMode = bestMode;
           _isInspecting = false;
         });
       } else {
@@ -65,17 +89,20 @@ class _FileUploadScreenState extends State<FileUploadScreen> {
         ? _parseResult!.headers[_mapping.barcodeColIndex]
         : 'Barcode/SKU';
 
+    _mapping.forceGeneralMode = (_selectedTargetMode == ActivityMode.general);
+
     final success = await provider.importFile(
       filePath: _selectedFilePath!,
       mapping: _mapping,
       fileName: _parseResult!.fileName,
       barcodeHeader: barcodeHeader,
+      targetMode: _selectedTargetMode,
     );
 
     if (mounted && success) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Successfully loaded ${provider.totalCount} items in ${provider.activeModeLabel}!'),
+          content: Text('Successfully loaded ${provider.totalCount} items in ${_selectedTargetMode.label}!'),
           backgroundColor: Colors.green.shade800,
         ),
       );
@@ -213,15 +240,15 @@ class _FileUploadScreenState extends State<FileUploadScreen> {
                                   Container(
                                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
                                     decoration: BoxDecoration(
-                                      color: _mapping.isDiscountMode ? Colors.green.shade100 : Colors.blue.shade100,
+                                      color: _selectedTargetMode.primaryColor.withOpacity(0.15),
                                       borderRadius: BorderRadius.circular(12),
                                     ),
                                     child: Text(
-                                      _mapping.isDiscountMode ? 'Discount Mode' : 'General Inventory',
+                                      _selectedTargetMode.label,
                                       style: TextStyle(
                                         fontSize: 11,
                                         fontWeight: FontWeight.bold,
-                                        color: _mapping.isDiscountMode ? Colors.green.shade900 : Colors.blue.shade900,
+                                        color: _selectedTargetMode.primaryColor,
                                       ),
                                     ),
                                   ),
@@ -229,9 +256,21 @@ class _FileUploadScreenState extends State<FileUploadScreen> {
                               ),
                               const SizedBox(height: 8),
                               const Text(
-                                'Select which column contains product Barcodes/SKUs. Other columns will be imported dynamically.',
+                                'Select the activity mode for this file, then confirm the Barcode/SKU column.',
                                 style: TextStyle(color: Colors.grey, fontSize: 12),
                               ),
+                              const SizedBox(height: 12),
+
+                              // Activity Mode Selector
+                              ActivityModeSelector(
+                                currentMode: _selectedTargetMode,
+                                onModeChanged: (m) {
+                                  setState(() {
+                                    _selectedTargetMode = m;
+                                  });
+                                },
+                              ),
+
                               const SizedBox(height: 16),
 
                               // Barcode Dropdown (REQUIRED)
@@ -247,31 +286,9 @@ class _FileUploadScreenState extends State<FileUploadScreen> {
                                 },
                               ),
 
-                              const SizedBox(height: 12),
-
-                              // Mode Switch / Discount toggle
-                              SwitchListTile(
-                                contentPadding: EdgeInsets.zero,
-                                title: const Text(
-                                  'Enable Promo / Discount Pricing Card',
-                                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                                ),
-                                subtitle: const Text(
-                                  'Turn off for general inventory audits (quantity, aisle, supplier details)',
-                                  style: TextStyle(fontSize: 12, color: Colors.grey),
-                                ),
-                                value: _mapping.isDiscountMode,
-                                activeThumbColor: Colors.teal,
-                                onChanged: (val) {
-                                  setState(() {
-                                    _mapping.forceGeneralMode = !val;
-                                  });
-                                },
-                              ),
-
                               const Divider(height: 24),
 
-                              if (_mapping.isDiscountMode) ...[
+                              if (_selectedTargetMode != ActivityMode.general) ...[
                                 // Optional Title / Description Column
                                 _buildDropdownField(
                                   label: 'Description / Item Title',
@@ -285,9 +302,11 @@ class _FileUploadScreenState extends State<FileUploadScreen> {
                                 ),
                                 const SizedBox(height: 12),
 
-                                // Optional Discount Price Column
+                                // Optional Discount / Clearance Price Column
                                 _buildDropdownField(
-                                  label: 'Promo / Sale Price',
+                                  label: _selectedTargetMode == ActivityMode.clearance
+                                      ? 'Clearance Price (SAR)'
+                                      : 'Promo / Sale Price',
                                   icon: Icons.sell,
                                   selectedIndex: _mapping.discountPriceColIndex,
                                   onChanged: (val) {
@@ -391,9 +410,12 @@ class _FileUploadScreenState extends State<FileUploadScreen> {
             const SizedBox(height: 4),
             Row(
               children: [
-                Text(
-                  '${provider.totalCount} items loaded • Barcode Column: ${provider.detectedBarcodeHeader}',
-                  style: TextStyle(fontSize: 12, color: Colors.teal.shade800),
+                Expanded(
+                  child: Text(
+                    '${provider.totalCount} items loaded • ${provider.activeModeLabel} • Barcode: ${provider.detectedBarcodeHeader}',
+                    style: TextStyle(fontSize: 12, color: Colors.teal.shade800),
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ],
             ),

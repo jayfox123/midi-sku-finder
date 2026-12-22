@@ -154,6 +154,51 @@ class _ItemListScreenState extends State<ItemListScreen> {
   }
 
   Widget _buildItemTile(SkuItem item) {
+    final skuProvider = Provider.of<SkuProvider>(context, listen: false);
+
+    Widget trailingPrice;
+    if (skuProvider.isClearanceMode) {
+      trailingPrice = Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: item.clearanceBadgeColor,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          item.clearancePriceFormatted,
+          style: const TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w900,
+            color: Colors.white,
+          ),
+        ),
+      );
+    } else {
+      trailingPrice = Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+            item.discountPrice != null ? '\$${item.discountPrice!.toStringAsFixed(2)}' : 'N/A',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: Colors.green.shade800,
+            ),
+          ),
+          if (item.originalPrice != null)
+            Text(
+              '\$${item.originalPrice!.toStringAsFixed(2)}',
+              style: const TextStyle(
+                fontSize: 11,
+                decoration: TextDecoration.lineThrough,
+                color: Colors.grey,
+              ),
+            ),
+        ],
+      );
+    }
+
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       leading: Checkbox(
@@ -161,16 +206,25 @@ class _ItemListScreenState extends State<ItemListScreen> {
         activeColor: Colors.green.shade700,
         onChanged: (_) => _toggleItemMark(item),
       ),
-      title: Text(
-        item.title,
-        style: TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: 15,
-          decoration: item.isMarkedFound ? TextDecoration.lineThrough : null,
-          color: item.isMarkedFound ? Colors.grey.shade600 : null,
-        ),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
+      title: Row(
+        children: [
+          if (item.isTop100Priority) ...[
+            const Text('⭐ ', style: TextStyle(fontSize: 14)),
+          ],
+          Expanded(
+            child: Text(
+              item.title,
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+                decoration: item.isMarkedFound ? TextDecoration.lineThrough : null,
+                color: item.isMarkedFound ? Colors.grey.shade600 : null,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
       ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -189,29 +243,7 @@ class _ItemListScreenState extends State<ItemListScreen> {
           ],
         ],
       ),
-      trailing: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          Text(
-            item.discountPrice != null ? '\$${item.discountPrice!.toStringAsFixed(2)}' : 'N/A',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.bold,
-              color: Colors.green.shade800,
-            ),
-          ),
-          if (item.originalPrice != null)
-            Text(
-              '\$${item.originalPrice!.toStringAsFixed(2)}',
-              style: const TextStyle(
-                fontSize: 12,
-                decoration: TextDecoration.lineThrough,
-                color: Colors.grey,
-              ),
-            ),
-        ],
-      ),
+      trailing: trailingPrice,
       onTap: () {
         ScanResultDialog.show(
           context,
